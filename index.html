@@ -291,7 +291,7 @@ function openDay(d) {
     // 戰力檔這天的數字比她手機上最後一次修改還新 → 改用戰力檔的
     if (applySheetDay(rec, snaps.items.find((x) => x.date === day), scfg(), { hold: pasteHold() })) persist(rec.savedAt);
     // 否則：她沒親手改過的盤點格，依最新的歷史（含戰力檔）重新帶入
-    else if (recarryStock(rec, records, store, day, scfg(), snaps.items)) persist(rec.savedAt);
+    else if (recarryStock(rec, records, store, day, scfg(), snaps.items, { hold: pasteHold() })) persist(rec.savedAt);
   } else {
     // 這天她沒填、但戰力檔有（別人填的）→ 直接顯示那份
     const sn = snaps.items.find((x) => x.date === day);
@@ -321,7 +321,7 @@ async function refreshSnaps() {
     else { // 已存在：戰力檔這天比較新就用戰力檔的；否則只重帶她沒親手改過的盤點格
       const sn = snaps.items.find((x) => x.date === day);
       if (applySheetDay(rec, sn, scfg(), { hold: pasteHold() })) { persist(rec.savedAt); renderAll(); }
-      else if (recarryStock(rec, records, store, day, scfg(), snaps.items)) { persist(rec.savedAt); renderAll(); }
+      else if (recarryStock(rec, records, store, day, scfg(), snaps.items, { hold: pasteHold() })) { persist(rec.savedAt); renderAll(); }
     }
   } catch (e) { box.textContent = `戰力檔資料暫時讀不到（${e.message}），先用手機裡的紀錄。`; }
 }
