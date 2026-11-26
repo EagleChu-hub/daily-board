@@ -98,13 +98,16 @@
   .toast { position: fixed; left: 50%; bottom: calc(100px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: #333; color: #fff;
     padding: 10px 16px; border-radius: 20px; font-size: 15px; z-index: 20; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.on { opacity: .95; }
-  .toast.act { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 4px 6px 4px 16px; white-space: nowrap; }
-  .toast button { border: 0; background: #fff; color: #222; border-radius: 16px; font: inherit; font-weight: 700; min-height: 44px; padding: 0 16px; }
+  .toast.act { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 4px 6px 4px 16px; width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; line-height: 1.35; }
+  .toast button { flex: none; white-space: nowrap; border: 0; background: #fff; color: #222; border-radius: 16px; font: inherit; font-weight: 700; min-height: 44px; padding: 0 16px; }
   .step.next { border: 2px solid var(--accent); }
   .imgwarn button { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: inherit; font: inherit; font-size: 14px; min-height: 44px; padding: 4px 0; }
   .storesw { display: inline-flex; background: #fff8; border-radius: 10px; padding: 3px; margin-left: 8px; vertical-align: middle; }
   .storesw button { border: 0; background: transparent; font: inherit; font-size: 15px; font-weight: 700; padding: 0 14px; min-height: 44px; border-radius: 8px; color: #6b5640; }
   .storesw button.on { background: var(--accent); color: #fff; }
+  .who { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; font-weight: 700; }
+  .who .storesw { background: #efe7dc; margin-left: 0; }
+  .who .storesw button:disabled { opacity: .6; }
   .stock .prev { grid-column: 1 / -1; font-size: 13px; color: #5c5c5c; margin-top: -4px; text-align: right; }
   .stock .tag { font-size: 11px; color: #a05a00; }
   .hist { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -156,7 +159,11 @@
 
   <section class="card" id="cardStock">
     <h2>盤點 <button class="btn" id="btnHistory" style="padding:6px 12px;font-size:14px">看歷史</button></h2>
-    <p class="hint" style="margin:-4px 0 10px">牛排、燒肉、肉片每天重新盤；其他帶入這家店前一次的數量（別人填的那天也會從戰力檔抓）。</p>
+    <div id="whoBox">
+      <div class="who"><span>今天誰盤的？</span><span class="storesw" id="whoSw"><button data-who="me">我盤的</button><button data-who="other">同事盤的</button></span></div>
+      <p class="hint" id="whoWhy" style="margin:6px 0 10px"></p>
+      <div id="whoWarn"></div>
+    </div>
     <p class="hint" id="sheetSync" style="margin:-6px 0 10px"></p>
     <div class="seg">牛肉</div>
     <div id="beefList"></div>
@@ -233,7 +240,7 @@
 
 <script type="module">
 import { sheetHours, totalHours, normalizeShift, parseCSV, extractRoster, candidateTabs } from './lib/hours.js';
-import { migrateConfig, migrateRecords, recKey, prevRecords, carryStock, recarryStock, applySheetDay, markLegacyAuto, buildSubmitPayload, validateForSubmit, mergedHistory, snapToRec, resumeDay, validateForImage, buildPasteSteps } from './lib/store.js';
+import { migrateConfig, migrateRecords, recKey, prevRecords, carryStock, recarryStock, applySheetDay, markLegacyAuto, buildSubmitPayload, validateForSubmit, mergedHistory, snapToRec, resumeDay, validateForImage, buildPasteSteps, dayPolicy, todayStartRecord, takeSheetToday } from './lib/store.js';
 
 const $ = (id) => document.getElementById(id);
 const LS = { cfg: 'nx.cfg', rec: 'nx.records', titles: 'nx.titles', store: 'nx.store' };
@@ -283,47 +290,58 @@ function blankRecord() {
     auto: { beef: (sc?.beef || []).map(() => true), sea: (sc?.sea || []).map(() => true) }, // 還沒親手改過 → 新資料來時可重帶
   };
 }
+// 前一次帶入的盤點數字（牛排類空白）
+const carriedNow = () => ({ beef: carryStock(records, store, day, 'beef', scfg()?.beef || [], snaps.items), sea: carryStock(records, store, day, 'sea', scfg()?.sea || [], snaps.items) });
+/**
+ * 已存在的紀錄碰到新的戰力檔資料：戰力檔這天真的有更新、而且比她手機上最後一次修改還新 → 用戰力檔的；
+ * 否則依「誰盤的」只重帶她沒親手改過的盤點格。回傳有沒有改到東西。
+ */
+function reconcile() {
+  const p = dayPolicy(rec, snaps.items, day), hold = pasteHold();
+  if (p.allowApply && applySheetDay(rec, p.today, scfg(), { hold })) return true;
+  return recarryStock(rec, records, store, day, scfg(), snaps.items, { hold, mode: p.mode });
+}
 function openDay(d) {
   day = d;
   const k = recKey(store, day);
   if (records[k]) {
     rec = structuredClone(records[k]);
-    // 戰力檔這天的數字比她手機上最後一次修改還新 → 改用戰力檔的
-    if (applySheetDay(rec, snaps.items.find((x) => x.date === day), scfg(), { hold: pasteHold() })) persist(rec.savedAt);
-    // 否則：她沒親手改過的盤點格，依最新的歷史（含戰力檔）重新帶入
-    else if (recarryStock(rec, records, store, day, scfg(), snaps.items, { hold: pasteHold() })) persist(rec.savedAt);
+    if (reconcile()) persist(rec.savedAt);
+  } else if (day >= today) {
+    // 今天還沒動過：依「誰盤的」決定帶昨天的數字，還是戰力檔今天的
+    rec = todayStartRecord(dayPolicy({}, snaps.items, day), scfg(), carriedNow());
   } else {
-    // 這天她沒填、但戰力檔有（別人填的）→ 直接顯示那份
+    // 過去的日子她沒填、但戰力檔有（別人填的）→ 直接顯示那份
     const sn = snaps.items.find((x) => x.date === day);
     rec = sn ? { ...snapToRec(sn, scfg()), staff: [] } : blankRecord();
   }
   renderAll();
 }
+/** 抓戰力檔快照；live＝請雲端「現在」重讀一次戰力檔（舊版雲端不認得 → 退回一般讀取，回傳 fellBack） */
+async function fetchSnaps(s0, live) {
+  const get = async (action) => (await fetch(`${cfg.stockUrl}?action=${action}&key=${encodeURIComponent(cfg.stockKey || '')}&store=${encodeURIComponent(s0)}`, { cache: 'no-store' })).json();
+  let r = await get(live ? 'live' : 'stock'), fellBack = false;
+  if (live && !r.ok && /未知的 action/.test(r.error || '')) { r = await get('stock'); fellBack = true; }
+  if (!r.ok) throw new Error(r.error || '讀取失敗');
+  return { items: r.items || [], fellBack };
+}
+function showSync() {
+  const last = snaps.items[0];
+  $('sheetSync').textContent = last ? `戰力檔最新：${md(last.date)}（${new Date(last.seenAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 讀到）` : '';
+}
 async function refreshSnaps() {
-  const box = $('sheetSync');
-  const show = () => {
-    const last = snaps.items[0];
-    box.textContent = last ? `戰力檔最新：${md(last.date)}（${new Date(last.seenAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 讀到）` : '';
-  };
-  show();
+  showSync();
   if (!cfg?.stockUrl) return;
   const s0 = store;
   try {
-    const u = `${cfg.stockUrl}?action=stock&key=${encodeURIComponent(cfg.stockKey || '')}&store=${encodeURIComponent(s0)}`;
-    const r = await (await fetch(u, { cache: 'no-store' })).json();
-    if (!r.ok) throw new Error(r.error || '讀取失敗');
+    const r = await fetchSnaps(s0, false);
     if (store !== s0) return;
-    snaps = { at: new Date().toISOString(), items: r.items || [] };
+    snaps = { at: new Date().toISOString(), items: r.items };
     save(snapsKey(s0), snaps);
-    show();
-    const k = recKey(store, day);
-    if (!records[k]) openDay(day); // 還沒動過的這一天 → 用新資料重新帶入
-    else { // 已存在：戰力檔這天比較新就用戰力檔的；否則只重帶她沒親手改過的盤點格
-      const sn = snaps.items.find((x) => x.date === day);
-      if (applySheetDay(rec, sn, scfg(), { hold: pasteHold() })) { persist(rec.savedAt); renderAll(); }
-      else if (recarryStock(rec, records, store, day, scfg(), snaps.items, { hold: pasteHold() })) { persist(rec.savedAt); renderAll(); }
-    }
-  } catch (e) { box.textContent = `戰力檔資料暫時讀不到（${e.message}），先用手機裡的紀錄。`; }
+    showSync();
+    if (!records[recKey(store, day)]) openDay(day); // 還沒動過的這一天 → 用新資料重新帶入
+    else { if (reconcile()) persist(rec.savedAt); renderAll(); }
+  } catch (e) { $('sheetSync').textContent = `戰力檔資料暫時讀不到（${e.message}），先用手機裡的紀錄。`; }
 }
 // 她今天的小抄貼到一半 → 這時戰力檔上是「貼了一半」的樣子，不能拿來蓋掉手機上還沒貼的數字
 const pasteHold = () => day === today && !!rec?.paste?.busy;
@@ -475,8 +493,61 @@ function renderStockSums() {
   $('grandSum').textContent = f1(tot);
 }
 
+// ---------- 今天誰盤的？ ----------
+const hm = (iso) => new Date(iso).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
+let whoBusy = false;
+function renderCounter() {
+  $('whoBox').hidden = day !== today; // 只有今天需要選；翻到別天不顯示
+  if (day !== today) return;
+  const p = dayPolicy(rec, snaps.items, day);
+  $('whoSw').querySelectorAll('button').forEach((b) => { b.classList.toggle('on', b.dataset.who === p.mode); b.disabled = whoBusy; });
+  if (whoBusy) { $('whoWhy').textContent = '正在讀戰力檔…'; return; }
+  const rule = p.mode === 'me' ? '牛排、燒肉、肉片每天重新盤，其他帶前一次的數量。' : '直接用戰力檔今天的數字（盤點＋營業額），戰力檔空著的格子帶前一次的。';
+  const why = {
+    picked: '你選的。',
+    pasted: '你今天用小抄貼過 → 判斷是你盤的。',
+    fresh: `戰力檔今天 ${p.today ? hm(p.today.seenAt) : ''} 有人更新 → 自動判斷：同事盤的。`,
+    stale: '戰力檔今天還沒人更新 → 自動判斷：你盤的。',
+    none: '還沒讀到戰力檔今天的資料 → 先當作你盤的。',
+  }[p.why];
+  $('whoWhy').textContent = `${why}${rule}`;
+  $('whoWarn').innerHTML = p.mode === 'other' && !p.fresh
+    ? `<div class="msg warn">戰力檔今天還沒有人更新${p.prev ? `（跟 ${md(p.prev.date)} 一樣）` : ''}，所以營業額沒帶。同事填完約 2 分鐘後，再按一次「同事盤的」。</div>`
+    : '';
+}
+async function pickCounter(who) {
+  if (whoBusy) return;
+  if (pasteHold()) { toast('小抄貼到一半，先貼完再切換'); return; }
+  const k = recKey(store, day), s0 = store, before = structuredClone(rec);
+  const undo = { label: '復原', run: () => { if (recKey(store, day) !== k) return; rec = before; persist(); renderAll(); } };
+  if (who === 'me') {
+    rec.counter = 'me';
+    const changed = recarryStock(rec, records, store, day, scfg(), snaps.items, { mode: 'me' });
+    persist(); renderAll();
+    if (changed) toast('改成我盤的：盤點回到前一次的數字', undo);
+    return;
+  }
+  // 同事盤的：先請雲端立刻重讀戰力檔，再帶入
+  let note = '';
+  if (cfg?.stockUrl) {
+    whoBusy = true; renderCounter();
+    try {
+      const r = await fetchSnaps(s0, true);
+      if (store === s0) { snaps = { at: new Date().toISOString(), items: r.items }; save(snapsKey(s0), snaps); showSync(); }
+      if (r.fellBack) note = '（整點讀到的資料）';
+    } catch (e) { note = '（戰力檔暫時讀不到，用上次的資料）'; }
+    whoBusy = false;
+  }
+  if (recKey(store, day) !== k) { renderAll(); return; } // 讀取途中切了店或日期
+  const p = dayPolicy(rec, snaps.items, day);
+  takeSheetToday(rec, p, scfg(), carriedNow());
+  persist(); renderAll();
+  toast(p.fresh ? `已帶入戰力檔 ${hm(p.today.seenAt)} 的數字${note}` : `戰力檔今天還沒有人更新${note}`, undo);
+}
+$('whoSw').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => pickCounter(b.dataset.who)));
+
 function renderAll() {
-  renderHeader(); renderSales(); renderStaff(); renderStock();
+  renderHeader(); renderSales(); renderStaff(); renderStock(); renderCounter();
   if (!cfg) $('fetchMsg').innerHTML = '<div class="msg err">還沒有設定碼：請按右上角 ⚙︎ 貼上設定碼。</div>';
   const dl = $('nameList') || Object.assign(document.createElement('datalist'), { id: 'nameList' });
   dl.innerHTML = (scfg()?.names || []).map((n) => `<option value="${esc(n)}">`).join('');
