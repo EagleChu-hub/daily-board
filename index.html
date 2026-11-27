@@ -606,7 +606,7 @@ $('btnFetch').onclick = async () => {
     for (const tab of candidateTabs(target, cfg.tabPattern)) {
       try {
         const rows = await fetchTab(tab);
-        const r = extractRoster(rows, tab.year, tab.month, target, store);
+        const r = extractRoster(rows, tab.year, tab.month, target, store, tab.span);
         tried.push(`${tab.name}：${r.found ? '找到' : r.warnings.join('；')}`);
         if (r.found) { result = { ...r, tab: tab.name }; break; }
       } catch (e) { tried.push(`${tab.name}：${e.message}`); }
