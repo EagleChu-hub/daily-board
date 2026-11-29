@@ -23,6 +23,9 @@
   .msg { font-size: 15px; padding: 10px 12px; border-radius: 10px; margin: 0 0 12px; line-height: 1.5; }
   .msg.warn { background: var(--warn); border: 1px solid var(--warnline); }
   .msg.err { background: #fde2e1; border: 1px solid #f2a7a3; }
+  .msg.info { background: #fff; border: 1px solid var(--line); }
+  .msg .row2 { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .msg .row2 .btn { flex: 1; min-width: 9em; }
   .it { background: var(--card); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; display: grid; grid-template-columns: 1fr 6.2em 5.6em; gap: 8px; align-items: center; }
   .it .nm { font-size: 16px; line-height: 1.3; }
   .it .nm small { display: block; color: var(--mute); font-size: 13px; }
@@ -62,10 +65,11 @@
   <div class="seg" id="typeSw"><button data-t="wk">平日安庫</button><button data-t="we">假日安庫</button></div>
 </header>
 <main>
+  <div id="sheetBox" class="msg info">讀取盤點表中…</div>
   <div id="top"></div>
   <div class="lbl"><span>品項／安全庫存</span><span>現有量</span><span>要叫</span></div>
   <div id="list"></div>
-  <p class="msg warn" style="margin-top:12px">「要叫」的灰字是程式算的；直接打數字可以改。黃底的品項單位還沒確認，只算給妳看，不會放進訂貨車。</p>
+  <p class="msg warn" style="margin-top:12px">「現有量」會自動從「連動食材盤點表」帶入（誰盤的都一樣）；表還沒填也可以自己打。「要叫」的灰字是程式算的；直接打數字可以改。黃底的品項單位還沒確認，只算給妳看，不會放進訂貨車。</p>
 </main>
 <footer>
   <button class="btn" id="btnClear">清空</button>
@@ -93,7 +97,7 @@
 <div class="toast" id="toast"><span id="toastT"></span><button id="toastB" hidden></button></div>
 
 <script type="module">
-import { dayType, planOrder, encodePlan, planRef } from './lib/order.js';
+import { dayType, planOrder, encodePlan, planRef, sheetCounts } from './lib/order.js';
 
 const $ = (id) => document.getElementById(id);
 const load = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
@@ -133,7 +137,9 @@ function header() {
   for (const b of $('typeSw').children) b.classList.toggle('on', b.dataset.t === t);
 }
 
-const qtyOf = (l) => (l.state === 'order' || l.state === 'hold' ? String(l.qty) : (l.state === 'enough' ? '夠' : (l.state === 'notday' ? '今天不叫' : '')));
+// 盤點單位跟安庫單位不同（例：雞腿盤「片」、安庫寫「公斤」）→ 算出來沒意義，只顯示待確認
+const qtyOf = (l, it) => (it && it.cu && it.cu !== it.akUnit && !['blank', 'bad'].includes(l.state) ? '待確認' : qtyOf0(l));
+const qtyOf0 = (l) => (l.state === 'order' || l.state === 'hold' ? String(l.qty) : (l.state === 'enough' ? '夠' : (l.state === 'notday' ? '今天不叫' : '')));
 const ctx = { date: today, opt: oc };
 function noteHtml(it, l) {
   if (l.state === 'bad') return `<div class="note err">${esc(l.msg)}</div>`;
@@ -155,7 +161,7 @@ function render() {
   const byPno = new Map(p.lines.map((l) => [l.pno, l]));
   $('list').innerHTML = oc.items.map((it) => {
     const l = byPno.get(it.pno), safe = it[type()];
-    const qtyTxt = qtyOf(l);
+    const qtyTxt = qtyOf(l, it);
     const cls = l.state === 'enough' ? 'it ok' : 'it';
     const note = noteHtml(it, l);
     return `<div class="${cls}" data-p="${it.pno}">
@@ -173,7 +179,7 @@ function refresh() {
   const byPno = new Map(oc.items.map((it) => [it.pno, it]));
   for (const row of $('list').children) {
     const l = p.lines.find((x) => x.pno === row.dataset.p), it = byPno.get(row.dataset.p);
-    row.querySelector('[data-m]').placeholder = qtyOf(l);
+    row.querySelector('[data-m]').placeholder = qtyOf(l, it);
     row.className = l.state === 'enough' ? 'it ok' : 'it';
     const html = noteHtml(it, l), old = row.querySelector('.note');
     if ((old?.outerHTML || '') !== html) { old?.remove(); if (html) row.insertAdjacentHTML('beforeend', html); }
@@ -215,6 +221,48 @@ if (!oc) {
     location.href = `${ORDER_URL}#${encodePlan(today, p.order, planRef(p.lines, oc.items))}`;
   };
 }
+// ---------- 從「連動食材盤點表」帶入（雲端程式唯讀那張表，手機只拿數字） ----------
+const sameCounts = (a, b) => { const k = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]); return [...k].every((x) => String(a?.[x] ?? '') === String(b?.[x] ?? '')); };
+function sheetMsg(html, cls = 'info') { $('sheetBox').className = `msg ${cls}`; $('sheetBox').innerHTML = html; }
+function useSheet(sc) {
+  const before = structuredClone(st);
+  st.counts = { ...sc.counts };
+  save(KEY, st); render();
+  const had = Object.keys(before.counts || {}).length;
+  toast(`已帶入盤點表 ${sc.filled} 項`, had ? { label: '復原', fn: () => { st = before; save(KEY, st); render(); showSheet(sc); } } : null);
+  showSheet(sc);
+}
+function showSheet(sc) {
+  const warn = [
+    sc.missing.length && `盤點表找不到：${sc.missing.map(esc).join('、')}`,
+    sc.unitDiff.length && `盤點表單位變了、沒帶入：${sc.unitDiff.map(esc).join('、')}`,
+    sc.bad.length && `數字看不懂、沒帶入：${sc.bad.map(esc).join('、')}`,
+  ].filter(Boolean).map((t) => `<br>⚠️ ${t}`).join('');
+  const again = '<button class="btn" id="btnSheet">重新讀盤點表</button>';
+  if (!sc.isToday) return sheetMsg(`盤點表上的日期是「${esc(sc.date || '空的')}」，還不是今天，所以沒有帶入。盤點的人填好、改好日期後，按重新讀。${warn}<div class="row2">${again}</div>`, 'warn');
+  if (!sc.filled) return sheetMsg(`盤點表今天（${esc(sc.date)}）還沒有人填數字。可以等填好再按重新讀，或自己輸入。${warn}<div class="row2">${again}</div>`, 'warn');
+  if (sameCounts(st.counts, sc.counts)) return sheetMsg(`✓ 現有量是盤點表 ${esc(sc.date)} 的數字（${sc.filled} 項）。${warn}<div class="row2">${again}</div>`, warn ? 'warn' : 'info');
+  sheetMsg(`盤點表 ${esc(sc.date)} 有 ${sc.filled} 項數字，跟這支手機上的不一樣。${warn}<div class="row2"><button class="btn primary" id="btnUseSheet">用盤點表的數字</button>${again}</div>`, 'warn');
+  $('btnUseSheet').onclick = () => useSheet(sc);
+}
+async function loadSheet() {
+  if (!oc) return;
+  if (!cfg?.stockUrl || !cfg?.stockKey) { sheetMsg('設定碼裡沒有雲端連線，沒辦法讀盤點表；請自己輸入現有量。', 'warn'); return; }
+  sheetMsg('讀取盤點表中…');
+  try {
+    const r = await fetch(`${cfg.stockUrl}?action=count&key=${encodeURIComponent(cfg.stockKey)}&store=${encodeURIComponent(store)}`);
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || '讀不到');
+    const sc = sheetCounts(j.grid, oc.items, today);
+    // 這支手機今天還沒有數字 → 直接帶入；已經有、而且不一樣 → 問她要不要換（不默默蓋掉）
+    if (sc.isToday && sc.filled && !Object.keys(st.counts).length) useSheet(sc); else showSheet(sc);
+  } catch (e) {
+    sheetMsg(`盤點表讀不到（${esc(e.message)}）。可以自己輸入現有量。<div class="row2"><button class="btn" id="btnSheet">重新讀盤點表</button></div>`, 'err');
+  }
+}
+$('sheetBox').addEventListener('click', (e) => { if (e.target.id === 'btnSheet') loadSheet(); });
+if (oc) loadSheet(); else $('sheetBox').hidden = true;
+
 $('bmText').value = BM;
 $('btnHelp').onclick = () => $('sheetHelp').classList.add('on');
 document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => b.closest('.sheet').classList.remove('on')));
