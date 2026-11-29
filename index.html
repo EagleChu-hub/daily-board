@@ -117,13 +117,14 @@
   .hist tr { cursor: pointer; }
   footer { grid-template-columns: 1fr 1.2fr 1fr; }
   .sendstate { font-size: 13px; text-align: center; margin: -4px 0 0; }
+  .orderlink { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 10px; background: #fff8; color: var(--ink); font-weight: 700; font-size: 16px; text-decoration: none; vertical-align: middle; }
 </style>
 </head>
 <body>
 <header id="hdr">
   <div class="titlebar">
     <h1>每日戰力<span class="storesw" id="storeSw"></span><span class="trial">試用版</span></h1>
-    <button class="iconbtn" id="btnSettings" aria-label="設定">⚙︎</button>
+    <span><a class="orderlink" href="order.html">叫貨</a><button class="iconbtn" id="btnSettings" aria-label="設定">⚙︎</button></span>
   </div>
   <div class="datenav">
     <button id="prevDay" aria-label="前一天">‹</button>
