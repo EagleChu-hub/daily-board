@@ -77,14 +77,15 @@
   <ol>
     <li>按下面「複製書籤內容」。</li>
     <li>在 Safari 隨便開一個網頁，按分享 →「加入書籤」，名稱打「帶入叫貨單」，存起來。</li>
-    <li>打開書籤列表 → 編輯 → 點這個書籤 → 把網址整個刪掉，貼上剛剛複製的內容 → 完成。</li>
+    <li>打開書籤列表 → 編輯 → 點這個書籤 → 把網址整個刪掉，貼上剛剛複製的內容；位置選「個人收藏」→ 完成。</li>
   </ol>
   <textarea id="bmText" readonly></textarea>
   <button class="btn primary" id="btnCopyBm" style="width:100%;margin-top:8px">複製書籤內容</button>
   <h3 style="margin-top:16px;font-size:17px">每天怎麼用</h3>
   <ol>
     <li>盤點完按「去下單」，會打開訂貨系統。</li>
-    <li>在訂貨系統的頁面點書籤「帶入叫貨單」。</li>
+    <li>如果跳到訂貨系統的登入頁：先登入，再回每日戰力按一次「去下單」。</li>
+    <li>在訂貨系統的頁面點書籤「帶入叫貨單」（iPhone：點網址列，從「個人收藏」點它）。</li>
     <li>看一下清單，按「確定加入」。時段結束時訂貨系統會自動提交。</li>
   </ol>
   <p style="font-size:15px;color:#6b6b6b">訂貨車裡已經有的品項不會重複加。自動配貨恢復時，書籤只會列出「自動配 vs 依盤點」給妳參考，不會改任何東西。</p>
@@ -104,7 +105,8 @@ const now = new Date();
 const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 const lbl = (s) => { const [y, m, d] = s.split('-').map(Number); return `${m}/${d}（${WD[new Date(y, m - 1, d).getDay()]}）`; };
 const ORDER_URL = 'https://order.chuyu.com.tw/store/today_orders';
-const BM = "javascript:(()=>{import('https://eaglechu-hub.github.io/daily-board/lib/order-run.js?t='+Date.now()).catch(e=>alert('帶入叫貨單載入失敗：'+e.message))})()";
+// iPhone Safari 的書籤不能用 import()（沒有 base URL），改成插一個 module script 標籤
+const BM = "javascript:(()=>{const s=document.createElement('script');s.type='module';s.src='https://eaglechu-hub.github.io/daily-board/lib/order-run.js?t='+Date.now();s.onerror=()=>alert('帶入叫貨單載入失敗：請確認有網路，而且是在訂貨系統的頁面上點');document.head.appendChild(s)})()";
 
 const cfg = load('nx.cfg', null);
 const store = load('nx.store', null) || cfg?.defaultStore || '南西';
