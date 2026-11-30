@@ -64,7 +64,6 @@
   <div class="top"><a href="./">‹ 每日戰力</a><h1>叫貨</h1><button class="link" id="btnHelp">書籤設定</button></div>
   <div class="sub" id="dayLine"></div>
   <div class="seg" id="typeSw"><button data-t="wk">平日安庫</button><button data-t="we">假日安庫</button></div>
-  <div class="seg" id="whenSw"><button data-w="pm">下午盤（扣今晚）</button><button data-w="close">閉店後盤</button></div>
 </header>
 <main>
   <div id="sheetBox" class="msg info">讀取盤點表中…</div>
@@ -134,9 +133,7 @@ const KEY = `nx.order.${store}.${today}`;
 let st = load(KEY, null) || { counts: {}, manual: {}, type: null };
 const auto = oc ? dayType(today, oc) : null;
 const type = () => st.type || auto.type;
-// 盤點時間：下午盤（預設）＝先扣今晚晚餐的預估用量；閉店後盤＝今天已經用完，不扣。記在這支手機
-const WHEN_KEY = 'nx.order.when';
-let when = load(WHEN_KEY, 'pm') === 'close' ? 'close' : 'pm';
+// 盤點都在中午過後（美柔 12/1：閉店後不盤）→ 一律先扣今晚晚餐的預估用量
 const tonightErr = oc ? checkTonightOpt(oc) : [];
 
 let toastTimer;
@@ -154,7 +151,6 @@ function header() {
   const t = type();
   $('dayLine').textContent = `${lbl(today)} 叫貨・${lbl(auto.arrive)} 到貨 → ${t === 'we' ? '假日' : '平日'}安庫${st.type ? '（妳選的）' : '（自動判斷）'}`;
   for (const b of $('typeSw').children) b.classList.toggle('on', b.dataset.t === t);
-  for (const b of $('whenSw').children) b.classList.toggle('on', b.dataset.w === when);
 }
 
 // 盤點單位跟安庫單位不同（例：雞腿盤「片」、安庫寫「公斤」）→ 算出來沒意義，只顯示待確認
@@ -167,11 +163,11 @@ function tnHtml(it, l) {
   const parts = [];
   if (l.stockAk != null) parts.push(`${n2(l.stock)} ${esc(it.cu)}≈${n2(l.stockAk)} ${esc(it.akUnit)}`);
   if (l.tonight != null) parts.push(`今晚約用 ${n2(l.tonight)}，到貨時剩約 ${n2(l.left)} ${esc(it.akUnit)}`);
-  else if (when === 'pm' && oc.dowFactor && !tonightErr.length) parts.push('沒扣今晚（沒有用量資料或待確認）');
+  else if (oc.dowFactor && !tonightErr.length) parts.push('沒扣今晚（沒有用量資料或待確認）');
   return parts.length ? `<div class="tn">${parts.join('；')}</div>` : '';
 }
 const qtyOf0 = (l) => (l.state === 'order' || l.state === 'hold' ? String(l.qty) : (l.state === 'enough' ? '夠' : (l.state === 'notday' ? '今天不叫' : '')));
-const ctx = { date: today, opt: oc, afternoon: when === 'pm' };
+const ctx = { date: today, opt: oc };
 function noteHtml(it, l) {
   if (l.state === 'bad') return `<div class="note err">${esc(l.msg)}</div>`;
   if (l.state === 'notday') return `<div class="note">今天不能叫：${esc(l.msg)}${l.hard ? '' : '。真的要叫就在右邊打數字'}${it.hold ? `<br>待確認：${esc(it.hold)}` : ''}</div>`;
@@ -225,7 +221,7 @@ function refresh() {
 
 if (!oc) {
   $('dayLine').textContent = '';
-  $('typeSw').hidden = true; $('whenSw').hidden = true;
+  $('typeSw').hidden = true;
   $('top').innerHTML = '<div class="msg warn">還沒有叫貨的設定。請到每日戰力 → ⚙︎ 設定，貼上新的設定碼。</div>';
   $('btnGo').disabled = true; $('btnClear').disabled = true;
 } else {
@@ -243,12 +239,6 @@ if (!oc) {
     st.type = t === auto.type ? null : t;
     save(KEY, st); render();
     toast(`改用${t === 'we' ? '假日' : '平日'}安全庫存`);
-  };
-  $('whenSw').onclick = (e) => {
-    const w = e.target.dataset?.w; if (!w || w === when) return;
-    when = w; ctx.afternoon = w === 'pm';
-    save(WHEN_KEY, w); render();
-    toast(w === 'pm' ? '下午盤：會先扣今晚預估用量' : '閉店後盤：不扣今晚用量');
   };
   $('btnClear').onclick = () => {
     const before = structuredClone(st);
