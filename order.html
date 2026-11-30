@@ -78,18 +78,31 @@
 
 <div class="sheet" id="sheetHelp"><div class="panel">
   <h3>第一次：設定「帶入叫貨單」書籤 <button class="x" data-close>✕</button></h3>
+  <p class="msg warn" id="bmStandalone" hidden>妳現在是從主畫面圖示打開的，這種畫面沒有網址列，<b>沒辦法點書籤</b>。叫貨請改用 Chrome 打開 eaglechu-hub.github.io/daily-board（可以在 Chrome 把這頁加進書籤，之後從書籤開）。</p>
+  <div id="bmChrome">
+  <ol>
+    <li>按下面「複製書籤內容」。</li>
+    <li>在 Chrome 隨便開一個網頁，按「⋯」→「加入書籤」。</li>
+    <li>「⋯」→「書籤」→ 長按剛剛那個書籤 →「編輯書籤」：名稱改成「帶入叫貨單」，網址整個刪掉、貼上剛剛複製的內容 → 完成。</li>
+  </ol>
+  <p style="font-size:15px">⚠️ Chrome 要這樣點書籤：<b>點網址列 → 打「帶入」→ 下面跳出「帶入叫貨單」再點它</b>。從書籤列表直接點，Chrome 不會執行。</p>
+  <button class="link" id="bmToSafari">我用 Safari，看 Safari 的步驟</button>
+  </div>
+  <div id="bmSafari" hidden>
   <ol>
     <li>按下面「複製書籤內容」。</li>
     <li>在 Safari 隨便開一個網頁，按分享 →「加入書籤」，名稱打「帶入叫貨單」，存起來。</li>
     <li>打開書籤列表 → 編輯 → 點這個書籤 → 把網址整個刪掉，貼上剛剛複製的內容；位置選「個人收藏」→ 完成。</li>
   </ol>
+  <button class="link" id="bmToChrome">我用 Chrome，看 Chrome 的步驟</button>
+  </div>
   <textarea id="bmText" readonly></textarea>
   <button class="btn primary" id="btnCopyBm" style="width:100%;margin-top:8px">複製書籤內容</button>
   <h3 style="margin-top:16px;font-size:17px">每天怎麼用</h3>
   <ol>
-    <li>盤點完按「去下單」，會打開訂貨系統。</li>
+    <li>用同一個瀏覽器（Chrome）打開每日戰力、盤點完按「去下單」，會打開訂貨系統。</li>
     <li>如果跳到訂貨系統的登入頁：先登入，再回每日戰力按一次「去下單」。</li>
-    <li>在訂貨系統的頁面點書籤「帶入叫貨單」（iPhone：點網址列，從「個人收藏」點它）。</li>
+    <li>在訂貨系統的頁面點書籤「帶入叫貨單」（Chrome：點網址列打「帶入」，點跳出來的書籤；Safari：點網址列，從「個人收藏」點它）。</li>
     <li>看一下清單，按「確定加入」。時段結束時訂貨系統會自動提交。</li>
   </ol>
   <p style="font-size:15px;color:#6b6b6b">訂貨車裡已經有的品項不會重複加。自動配貨恢復時，書籤只會列出「自動配 vs 依盤點」給妳參考，不會改任何東西。</p>
@@ -264,6 +277,14 @@ $('sheetBox').addEventListener('click', (e) => { if (e.target.id === 'btnSheet')
 if (oc) loadSheet(); else $('sheetBox').hidden = true;
 
 $('bmText').value = BM;
+// 書籤步驟：Chrome（iPhone 是 CriOS）就顯示 Chrome 的，其他顯示 Safari 的；可以自己切
+const isChrome = /CriOS|Chrome\//.test(navigator.userAgent) && !/EdgiOS|Edg\//.test(navigator.userAgent);
+const bmShow = (chrome) => { $('bmChrome').hidden = !chrome; $('bmSafari').hidden = chrome; };
+bmShow(isChrome);
+$('bmToSafari').onclick = () => bmShow(false);
+$('bmToChrome').onclick = () => bmShow(true);
+// 從主畫面圖示打開（standalone）沒有網址列 → 書籤點不到
+$('bmStandalone').hidden = !(navigator.standalone || matchMedia('(display-mode: standalone)').matches);
 $('btnHelp').onclick = () => $('sheetHelp').classList.add('on');
 document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => b.closest('.sheet').classList.remove('on')));
 $('btnCopyBm').onclick = async () => {
