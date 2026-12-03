@@ -607,7 +607,7 @@ $('btnFetch').onclick = async () => {
     for (const tab of candidateTabs(target, cfg.tabPattern)) {
       try {
         const rows = await fetchTab(tab);
-        const r = extractRoster(rows, tab.year, tab.month, target, store, tab.span);
+        const r = extractRoster(rows, tab.year, tab.month, target, store, tab.span, scfg()?.names);
         tried.push(`${tab.name}：${r.found ? '找到' : r.warnings.join('；')}`);
         if (r.found) { result = { ...r, tab: tab.name }; break; }
       } catch (e) { tried.push(`${tab.name}：${e.message}`); }
@@ -625,7 +625,9 @@ $('btnFetch').onclick = async () => {
       return { name: p.name, title: guessTitle(p.name, p.titleRaw), shift: n.ok ? n.text : String(p.shiftRaw).replace(/\s+/g, ''), notes, review: p.needsReview || !n.ok || oddTail };
     });
     persist(); renderStaff();
-    $('fetchMsg').innerHTML = `<div class="msg ok">已從「${esc(result.tab)}」帶入${esc(store)} ${result.people.length} 人（${shortLabel(target)}）。時段已整理成表單算得了時數的格式。</div>`;
+    $('fetchMsg').innerHTML = result.byNames
+      ? `<div class="msg warn">已從「${esc(result.tab)}」帶入${esc(store)} ${result.people.length} 人（${shortLabel(target)}）。<br>⚠️ ${result.warnings.map(esc).join('<br>⚠️ ')}；有少人或多人就直接改。</div>`
+      : `<div class="msg ok">已從「${esc(result.tab)}」帶入${esc(store)} ${result.people.length} 人（${shortLabel(target)}）。時段已整理成表單算得了時數的格式。</div>`;
   } finally { btn.disabled = false; btn.textContent = '從大班表帶入明天的班'; }
 };
 
